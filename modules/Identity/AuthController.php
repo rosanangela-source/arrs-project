@@ -6,6 +6,8 @@ namespace Modules\Identity;
 use PDO;
 use Throwable;
 use Database;
+use ErrorHandler;
+use Request;
 use Response;
 
 /**
@@ -38,7 +40,7 @@ final class AuthController
      */
     public function register(): void
     {
-        $input = $this->readJsonBody();
+        $input = Request::jsonBody();
 
         $studentId   = trim((string)($input['student_id'] ?? ''));
         $firstName   = trim((string)($input['first_name'] ?? ''));
@@ -94,8 +96,13 @@ final class AuthController
 
             $this->db->commit();
         } catch (Throwable $e) {
-            $this->db->rollBack();
-            error_log('Registration Error: ' . $e->getMessage());
+            // rollBack() on an already-aborted transaction throws and would
+            // mask the failure that actually caused this catch block to run.
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+
+            ErrorHandler::log('Registration Error', $e);
             Response::error('Registration failed. Please try again.', 500);
         }
 
@@ -110,7 +117,7 @@ final class AuthController
      */
     public function login(): void
     {
-        $input = $this->readJsonBody();
+        $input = Request::jsonBody();
 
         $identifier = trim((string)($input['student_id'] ?? ''));
         $password   = (string)($input['password'] ?? '');
@@ -132,8 +139,12 @@ final class AuthController
             Response::error('Invalid credentials.', 401);
         }
 
-        // Prevent session fixation attacks.
-        session_regenerate_id(true);
+        // Prevent session fixation attacks. A failed rotation is a security
+        // regression and must not pass unnoticed.
+        if (!session_regenerate_id(true)) {
+            error_log('Login Error: session id regeneration failed.');
+            Response::error('Unable to establish a secure session.', 500);
+        }
 
         $_SESSION['user_id']    = $user['id'];
         $_SESSION['role']       = $user['role'];
@@ -197,13 +208,6 @@ final class AuthController
     // ---------------------------------------------------------------
     // Private helpers
     // ---------------------------------------------------------------
-
-    private function readJsonBody(): array
-    {
-        $raw = file_get_contents('php://input');
-        $decoded = json_decode($raw ?: '{}', true);
-        return is_array($decoded) ? $decoded : [];
-    }
 
     private function validateRegistration(
         string $studentId,
