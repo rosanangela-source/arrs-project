@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Student Document Requests | ARRS</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<main class="container py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h1 class="h3 mb-1">Document Requests</h1>
+            <p class="text-secondary mb-0">Submit and track your academic document requests.</p>
+        </div>
+        <button id="logoutBtn" class="btn btn-outline-secondary">Log out</button>
+    </div>
+
+    <div id="alert" class="alert d-none" role="alert"></div>
+
+    <section class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h2 class="h5">New Request</h2>
+            <form id="requestForm" novalidate>
+                <div class="mb-3">
+                    <label for="documentType" class="form-label">Document Type</label>
+                    <select id="documentType" class="form-select" required>
+                        <option value="">Select a document</option>
+                        <option>Transcript of Records</option>
+                        <option>Certificate of Enrollment</option>
+                        <option>Certificate of Grades</option>
+                        <option>Honorable Dismissal</option>
+                        <option>Other Academic Document</option>
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label for="purpose" class="form-label">Purpose</label>
+                    <textarea id="purpose" class="form-control" rows="4"
+                              maxlength="2000" required></textarea>
+                </div>
+
+                <button class="btn btn-primary" type="submit">Submit Request</button>
+            </form>
+        </div>
+    </section>
+
+    <section class="card shadow-sm">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h5 mb-0">My Requests</h2>
+                <button id="refreshBtn" class="btn btn-sm btn-outline-primary">Refresh</button>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                    <tr>
+                        <th>Document</th>
+                        <th>Purpose</th>
+                        <th>Status</th>
+                        <th>Submitted</th>
+                    </tr>
+                    </thead>
+                    <tbody id="requestsBody">
+                    <tr>
+                        <td colspan="4" class="text-center text-secondary">Loading...</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</main>
+
+<script>
+const alertBox = document.getElementById('alert');
+const form = document.getElementById('requestForm');
+const tbody = document.getElementById('requestsBody');
+
+function showAlert(message, type = 'success') {
+    alertBox.className = `alert alert-${type}`;
+    alertBox.textContent = message;
+}
+
+function statusBadge(status) {
+    const classes = {
+        'Pending': 'text-bg-secondary',
+        'Approved': 'text-bg-primary',
+        'Processing': 'text-bg-warning',
+        'Ready for Pickup': 'text-bg-info',
+        'Completed': 'text-bg-success'
+    };
+    return `<span class="badge ${classes[status] || 'text-bg-secondary'}">${status}</span>`;
+}
+
+async function api(url, options = {}) {
+    const response = await fetch(url, {
+        credentials: 'include',
+        headers: {
+            'Content-Type': 'application/json',
+            ...(options.headers || {})
+        },
+        ...options
+    });
+
+    const payload = await response.json().catch(() => ({
+        success: false,
+        message: 'The server returned an invalid response.'
+    }));
+
+    if (!response.ok || payload.success === false) {
+        throw new Error(payload.message || 'Request failed.');
+    }
+
+    return payload;
+}
+
+async function loadRequests() {
+    try {
+        const payload = await api('/arrs-project/api/requisitions/mine');
+        const requests = payload.data?.requests || [];
+
+        if (!requests.length) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="4" class="text-center text-secondary">
+                        No document requests yet.
+                    </td>
+                </tr>`;
+            return;
+        }
+
+        tbody.innerHTML = requests.map(item => `
+            <tr>
+                <td class="fw-semibold">${escapeHtml(item.document_type)}</td>
+                <td>${escapeHtml(item.purpose)}</td>
+                <td>${statusBadge(item.status)}</td>
+                <td>${escapeHtml(item.created_at)}</td>
+            </tr>
+        `).join('');
+    } catch (error) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="4" class="text-center text-danger">
+                    ${escapeHtml(error.message)}
+                </td>
+            </tr>`;
+    }
+}
+
+form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+
+    const documentType = document.getElementById('documentType').value.trim();
+    const purpose = document.getElementById('purpose').value.trim();
+
+    if (!documentType || !purpose) {
+        showAlert('Please complete all required fields.', 'warning');
+        return;
+    }
+
+    try {
+        const payload = await api('/arrs-project/api/requisitions', {
+            method: 'POST',
+            body: JSON.stringify({
+                document_type: documentType,
+                purpose
+            })
+        });
+
+        form.reset();
+        showAlert(payload.message);
+        await loadRequests();
+    } catch (error) {
+        showAlert(error.message, 'danger');
+    }
+});
+
+document.getElementById('refreshBtn').addEventListener('click', loadRequests);
+
+document.getElementById('logoutBtn').addEventListener('click', async () => {
+    try {
+        await api('/arrs-project/api/auth/logout', { method: 'POST' });
+        window.location.href = '/arrs-project/';
+    } catch (error) {
+        showAlert(error.message, 'danger');
+    }
+});
+
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;'
+    }[char]));
+}
+
+loadRequests();
+</script>
+</body>
+</html>
