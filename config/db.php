@@ -43,14 +43,10 @@ final class Database
             try {
                 self::$instance = new PDO($dsn, $username, $password, $options);
             } catch (PDOException $e) {
-                error_log('Database Connection Error: ' . $e->getMessage());
-                http_response_code(500);
-                header('Content-Type: application/json');
-                echo json_encode([
-                    'success' => false,
-                    'message' => 'Internal server error. Could not connect to database.',
-                ]);
-                exit;
+                // Wrapped rather than answered here: the connection layer has
+                // no business writing responses, and keeping the original
+                // exception as `previous` preserves it for the logs.
+                throw new RuntimeException('Could not connect to the database.', 0, $e);
             }
         }
 

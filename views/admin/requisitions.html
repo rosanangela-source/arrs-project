@@ -86,22 +86,35 @@ function statusBadge(status) {
 }
 
 async function api(url, options = {}) {
-    const response = await fetch(url, {
-        credentials: 'include',
-        headers: {
-            'Content-Type': 'application/json',
-            ...(options.headers || {})
-        },
-        ...options
-    });
+    let response;
 
-    const payload = await response.json().catch(() => ({
-        success: false,
-        message: 'The server returned an invalid response.'
-    }));
+    try {
+        response = await fetch(url, {
+            credentials: 'include',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(options.headers || {})
+            },
+            ...options
+        });
+    } catch (networkError) {
+        console.error(`Network failure for ${url}`, networkError);
+        throw new Error('Could not reach the server. Check your connection and try again.');
+    }
+
+    const raw = await response.text();
+    let payload;
+
+    try {
+        payload = raw === '' ? {} : JSON.parse(raw);
+    } catch (parseError) {
+        console.error(`Invalid JSON from ${url} (HTTP ${response.status})`, parseError, raw);
+        throw new Error(`The server returned an invalid response (HTTP ${response.status}).`);
+    }
 
     if (!response.ok || payload.success === false) {
-        throw new Error(payload.message || 'Request failed.');
+        console.error(`Request to ${url} failed (HTTP ${response.status})`, payload);
+        throw new Error(payload.message || `Request failed (HTTP ${response.status}).`);
     }
 
     return payload;
@@ -195,6 +208,15 @@ function escapeHtml(value) {
         "'": '&#039;'
     }[char]));
 }
+
+window.addEventListener('unhandledrejection', (event) => {
+    console.error('Unhandled promise rejection', event.reason);
+    showAlert('Something went wrong. Please try again.', 'danger');
+});
+
+window.addEventListener('error', (event) => {
+    console.error('Unhandled script error', event.error || event.message);
+});
 
 loadDashboard();
 </script>

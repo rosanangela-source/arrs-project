@@ -6,7 +6,9 @@ namespace Modules\Requisition;
 use PDO;
 use Throwable;
 use Database;
+use ErrorHandler;
 use Guard;
+use Request;
 use Response;
 use Modules\Identity\UserDirectory;
 use Modules\Clearance\ClearanceGateway;
@@ -59,7 +61,7 @@ final class DocumentController
     public function create(): void
     {
         $studentId = Guard::currentUserId();
-        $input = $this->readJsonBody();
+        $input = Request::jsonBody();
 
         $documentType = trim((string)($input['document_type'] ?? ''));
         $purpose      = trim((string)($input['purpose'] ?? ''));
@@ -114,7 +116,7 @@ final class DocumentController
                 'purpose'      => $purpose,
             ]);
         } catch (Throwable $e) {
-            error_log('Requisition Create Error: ' . $e->getMessage());
+            ErrorHandler::log('Requisition Create Error', $e);
             Response::error('Unable to create the document request.', 500);
         }
 
@@ -270,7 +272,7 @@ final class DocumentController
             Response::error('Invalid request ID.', 422);
         }
 
-        $input = $this->readJsonBody();
+        $input = Request::jsonBody();
         $newStatus = trim((string)($input['status'] ?? ''));
 
         if (!in_array($newStatus, self::STATUSES, true)) {
@@ -350,7 +352,7 @@ final class DocumentController
                     'old_status'   => $currentStatus,
                     'new_status'   => $newStatus,
                     'student_id'   => (int)$request['student_id'],
-                ], JSON_UNESCAPED_SLASHES),
+                ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
             ]);
 
             $this->db->commit();
@@ -359,7 +361,7 @@ final class DocumentController
                 $this->db->rollBack();
             }
 
-            error_log('Requisition Status Error: ' . $e->getMessage());
+            ErrorHandler::log('Requisition Status Error', $e);
             Response::error('Unable to update request status.', 500);
         }
 
@@ -372,13 +374,5 @@ final class DocumentController
             'old_status' => $currentStatus,
             'new_status' => $newStatus,
         ]);
-    }
-
-    private function readJsonBody(): array
-    {
-        $raw = file_get_contents('php://input');
-        $decoded = json_decode($raw ?: '{}', true);
-
-        return is_array($decoded) ? $decoded : [];
     }
 }

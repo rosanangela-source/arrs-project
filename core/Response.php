@@ -14,8 +14,23 @@ final class Response
 {
     public static function json(array $payload, int $statusCode = 200): never
     {
+        try {
+            $body = json_encode(
+                $payload,
+                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+            );
+        } catch (\JsonException $e) {
+            // An unencodable payload (malformed UTF-8, recursion, NAN) would
+            // otherwise be sent as an empty body under a success status.
+            error_log('Response Encoding Error: ' . $e->getMessage());
+
+            http_response_code(500);
+            echo '{"success":false,"message":"Internal server error.","errors":{}}';
+            exit;
+        }
+
         http_response_code($statusCode);
-        echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        echo $body;
         exit;
     }
 
